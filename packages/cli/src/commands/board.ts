@@ -32,7 +32,7 @@ function parseTaskStatus(raw: string | undefined): BoardTaskStatus | undefined {
   if (!parsed.success) {
     throw new WmcError(
       'INVALID_ARGUMENT',
-      `--status must be one of pending/in_progress/review/done/blocked/failed, received "${raw}"`,
+      `--status 只能是 pending/in_progress/review/done/blocked/failed，收到 "${raw}"`,
     );
   }
   return parsed.data;
@@ -44,7 +44,7 @@ function parseMessageKind(raw: string | undefined): BoardMessageKind | undefined
   }
   const parsed = BoardMessageKindSchema.safeParse(raw.trim().toLowerCase());
   if (!parsed.success) {
-    throw new WmcError('INVALID_ARGUMENT', `Invalid message kind: "${raw}"`);
+    throw new WmcError('INVALID_ARGUMENT', `无效的消息类型："${raw}"`);
   }
   return parsed.data;
 }
@@ -55,31 +55,28 @@ function parseBoardStatus(raw: string | undefined): BoardStatus | undefined {
   }
   const parsed = BoardStatusSchema.safeParse(raw.trim().toLowerCase());
   if (!parsed.success) {
-    throw new WmcError(
-      'INVALID_ARGUMENT',
-      `--status must be active or archived, received "${raw}"`,
-    );
+    throw new WmcError('INVALID_ARGUMENT', `--status 只能是 active 或 archived，收到 "${raw}"`);
   }
   return parsed.data;
 }
 
 function renderBoardSnapshot(snapshot: BoardSnapshot): string {
   const header = formatKeyValue([
-    ['Board ID', snapshot.board.id],
-    ['Project', snapshot.board.projectAlias],
-    ['Workflow Key', snapshot.board.workflowKey ?? '-'],
-    ['Scope Paths', snapshot.board.scopePaths.join(', ') || '-'],
-    ['Title', snapshot.board.title],
-    ['Goal', snapshot.board.goal || '-'],
-    ['Status', snapshot.board.status],
-    ['Latest #seq', String(snapshot.lastSeq)],
+    ['看板 ID', snapshot.board.id],
+    ['项目', snapshot.board.projectAlias],
+    ['工作流标识', snapshot.board.workflowKey ?? '-'],
+    ['涉及目录', snapshot.board.scopePaths.join(', ') || '-'],
+    ['标题', snapshot.board.title],
+    ['目标', snapshot.board.goal || '-'],
+    ['状态', snapshot.board.status],
+    ['最新序号', String(snapshot.lastSeq)],
   ]);
 
   const taskBlock =
     snapshot.tasks.length === 0
-      ? 'No board tasks'
+      ? '暂无任务'
       : formatTable(
-          ['Task ID', 'Thread', 'Assignee', 'Status', 'Review Rounds', 'Exclusive Paths', 'Title'],
+          ['任务 ID', '线程', '负责人', '状态', '打回次数', '独占路径', '标题'],
           snapshot.tasks.map((t) => [
             t.id,
             t.thread,
@@ -93,7 +90,7 @@ function renderBoardSnapshot(snapshot: BoardSnapshot): string {
 
   const msgBlock =
     snapshot.messages.length === 0
-      ? 'No coordination messages'
+      ? '暂无消息'
       : snapshot.messages
           .map(
             (m) =>
@@ -101,31 +98,29 @@ function renderBoardSnapshot(snapshot: BoardSnapshot): string {
           )
           .join('\n');
 
-  return `${header}\n\n[Tasks & Path Locks]\n${taskBlock}\n\n[Messages]\n${msgBlock}`;
+  return `${header}\n\n[任务与路径锁]\n${taskBlock}\n\n[消息]\n${msgBlock}`;
 }
 
 function renderStallReport(report: BoardStallReport): string {
   return formatKeyValue([
-    ['Board ID', report.boardId],
-    ['Stalled', report.stalled ? 'yes (triage recommended)' : 'no (healthy)'],
-    ['Threshold (sec)', String(report.thresholdSec)],
-    ['Idle Tasks', String(report.staleTasks.length)],
-    ['Unanswered @mentions', String(report.unansweredMentions.length)],
-    ['All Waiting', report.allWaiting ? 'yes' : 'no'],
+    ['看板 ID', report.boardId],
+    ['是否停滞', report.stalled ? '是' : '否'],
+    ['阈值（秒）', String(report.thresholdSec)],
+    ['超时任务', String(report.staleTasks.length)],
+    ['未回复的 @提及', String(report.unansweredMentions.length)],
+    ['全员等待', report.allWaiting ? '是' : '否'],
   ]);
 }
 
 export function registerBoardCommand(program: Command): void {
-  const board = program
-    .command('board')
-    .description('Manage multi-agent coordination boards and advisory path locks');
+  const board = program.command('board').description('管理多代理协作看板与独占路径锁');
 
   board
     .command('list')
-    .description('List coordination boards')
-    .option('--project <alias>', 'Filter by project alias')
-    .option('--status <status>', 'Filter by status (active/archived)')
-    .option('--workflow-key <key>', 'Filter by workflow deduplication key')
+    .description('列出协作看板')
+    .option('--project <alias>', '按项目别名筛选')
+    .option('--status <status>', '按状态筛选（active/archived）')
+    .option('--workflow-key <key>', '按工作流标识筛选')
     .action(
       async (
         options: { project?: string; status?: string; workflowKey?: string },
@@ -140,9 +135,9 @@ export function registerBoardCommand(program: Command): void {
         });
         printJsonOrText(boards, asJson, () =>
           boards.length === 0
-            ? 'No coordination boards found'
+            ? '暂无协作看板'
             : formatTable(
-                ['Board ID', 'Project', 'Workflow Key', 'Status', 'Latest #seq', 'Title'],
+                ['看板 ID', '项目', '工作流标识', '状态', '最新序号', '标题'],
                 boards.map((b) => [
                   b.id,
                   b.projectAlias,
@@ -158,14 +153,14 @@ export function registerBoardCommand(program: Command): void {
 
   board
     .command('create <projectAlias> <title>')
-    .description('Create a new coordination board on a project')
-    .option('--goal <text>', 'Overall coordination goal')
-    .option('--workflow-key <key>', 'Workflow deduplication key')
+    .description('为项目新建协作看板')
+    .option('--goal <text>', '整体协作目标')
+    .option('--workflow-key <key>', '工作流标识，同一标识同时只允许一块活跃看板')
     .option(
       '--scope-paths <list>',
-      'Comma-separated relative directory scope paths, e.g. packages/shared,packages/daemon',
+      '涉及的项目内相对目录，逗号分隔，例如 packages/shared,packages/daemon',
     )
-    .option('--threads <list>', 'Comma-separated thread names, e.g. core,ui,review')
+    .option('--threads <list>', '线程名称，逗号分隔，例如 core,ui,review')
     .action(
       async (
         projectAlias: string,
@@ -190,12 +185,12 @@ export function registerBoardCommand(program: Command): void {
         });
         printJsonOrText(created, asJson, () =>
           formatKeyValue([
-            ['Board ID', created.id],
-            ['Project', created.projectAlias],
-            ['Workflow Key', created.workflowKey ?? '-'],
-            ['Scope Paths', created.scopePaths.join(', ') || '-'],
-            ['Title', created.title],
-            ['Status', created.status],
+            ['看板 ID', created.id],
+            ['项目', created.projectAlias],
+            ['工作流标识', created.workflowKey ?? '-'],
+            ['涉及目录', created.scopePaths.join(', ') || '-'],
+            ['标题', created.title],
+            ['状态', created.status],
           ]),
         );
       },
@@ -203,11 +198,11 @@ export function registerBoardCommand(program: Command): void {
 
   board
     .command('show <boardId>')
-    .description('Inspect board tasks, active path locks, and incremental messages')
-    .option('--since <seq>', 'Only show messages with seq > since')
-    .option('--channel <name>', 'Filter by channel')
-    .option('--mentions <actor>', 'Filter by @mentioned actor')
-    .option('--limit <n>', 'Maximum number of messages to return')
+    .description('查看看板任务、生效中的路径锁与消息')
+    .option('--since <seq>', '只显示序号大于该值的消息')
+    .option('--channel <name>', '按频道筛选')
+    .option('--mentions <actor>', '只看 @ 了该身份的消息')
+    .option('--limit <n>', '最多返回的消息条数')
     .action(
       async (
         boardId: string,
@@ -236,8 +231,8 @@ export function registerBoardCommand(program: Command): void {
 
   board
     .command('status <boardId>')
-    .description('Check a coordination board for stalled tasks or unanswered @mentions')
-    .option('--threshold <sec>', 'Idle threshold in seconds (default 300)')
+    .description('检查看板是否停滞（任务长时间没更新、@ 了人没回）')
+    .option('--threshold <sec>', '多少秒没动静算停滞，默认 300')
     .action(async (boardId: string, options: { threshold?: string }, command: Command) => {
       const asJson = isJsonOutput(command);
       const thresholdSec =
@@ -251,21 +246,21 @@ export function registerBoardCommand(program: Command): void {
 
   board
     .command('archive <boardId>')
-    .description('Archive a coordination board')
+    .description('归档协作看板并释放其路径锁')
     .action(async (boardId: string, _options: unknown, command: Command) => {
       const asJson = isJsonOutput(command);
       const { client } = await connectDaemon();
       const archived = await client.archiveBoard(boardId);
-      printJsonOrText(archived, asJson, () => `Archived board ${archived.id}`);
+      printJsonOrText(archived, asJson, () => `已归档看板 ${archived.id}`);
     });
 
   board
     .command('post <boardId> <body>')
-    .description('Post a coordination message to a board')
-    .option('--from <actor>', 'Sender actor handle', 'coordinator')
-    .option('--channel <name>', 'Channel name', 'main')
-    .option('--kind <kind>', 'Message kind (brief/update/handoff/review/blocker/stall/done/system)')
-    .option('--mentions <list>', 'Comma-separated @mentioned actor handles')
+    .description('往看板发一条消息')
+    .option('--from <actor>', '发送者身份', 'coordinator')
+    .option('--channel <name>', '频道', 'main')
+    .option('--kind <kind>', '消息类型（brief/update/handoff/review/blocker/stall/done/system）')
+    .option('--mentions <list>', '额外要 @ 的身份，逗号分隔')
     .action(
       async (
         boardId: string,
@@ -290,18 +285,18 @@ export function registerBoardCommand(program: Command): void {
       },
     );
 
-  const task = board.command('task').description('Manage coordination board tasks and path locks');
+  const task = board.command('task').description('管理看板任务与独占路径');
 
   task
     .command('add <boardId> <title>')
-    .description('Create or update a coordination board task')
-    .option('--id <taskId>', 'Explicit task ID')
-    .option('--thread <name>', 'Thread name')
-    .option('--assignee <actor>', 'Assignee actor handle')
-    .option('--status <status>', 'Task status')
-    .option('--paths <list>', 'Comma-separated relative exclusive lock paths')
-    .option('--summary <text>', 'Task summary')
-    .option('--review-rounds <n>', 'Review rejection count (>= 2 trips circuit breaker to blocked)')
+    .description('新建或更新看板任务')
+    .option('--id <taskId>', '指定任务 ID（已存在则更新）')
+    .option('--thread <name>', '所属线程')
+    .option('--assignee <actor>', '负责人身份')
+    .option('--status <status>', '任务状态')
+    .option('--paths <list>', '独占的项目内相对路径，逗号分隔')
+    .option('--summary <text>', '任务说明')
+    .option('--review-rounds <n>', '复核打回次数，达到 2 次自动转为已阻塞')
     .action(
       async (
         boardId: string,
@@ -336,14 +331,14 @@ export function registerBoardCommand(program: Command): void {
         printJsonOrText(
           saved,
           asJson,
-          () => `Task ${saved.id} (${saved.status}) assignee=${saved.assignee ?? '-'}`,
+          () => `任务 ${saved.id}（${saved.status}）负责人 ${saved.assignee ?? '-'}`,
         );
       },
     );
 
   task
     .command('claim <boardId> <taskId> <actor>')
-    .description('Claim an unassigned board task')
+    .description('认领一个还没人负责的任务')
     .action(
       async (boardId: string, taskId: string, actor: string, _opts: unknown, command: Command) => {
         const asJson = isJsonOutput(command);
@@ -352,19 +347,19 @@ export function registerBoardCommand(program: Command): void {
         printJsonOrText(
           updated,
           asJson,
-          () => `${actor} claimed task ${updated.id} (${updated.status})`,
+          () => `${actor} 已认领任务 ${updated.id}（${updated.status}）`,
         );
       },
     );
 
   task
     .command('update <boardId> <taskId>')
-    .description('Update board task status, assignee, or exclusive paths')
-    .option('--status <status>', 'Task status')
-    .option('--assignee <actor>', 'New assignee handle')
-    .option('--paths <list>', 'Comma-separated relative exclusive lock paths')
-    .option('--summary <text>', 'Progress or completion summary')
-    .option('--review-rounds <n>', 'Review rejection count (>= 2 trips circuit breaker to blocked)')
+    .description('更新任务状态、负责人或独占路径')
+    .option('--status <status>', '任务状态')
+    .option('--assignee <actor>', '新的负责人身份')
+    .option('--paths <list>', '独占的项目内相对路径，逗号分隔')
+    .option('--summary <text>', '进度或完成说明')
+    .option('--review-rounds <n>', '复核打回次数，达到 2 次自动转为已阻塞')
     .action(
       async (
         boardId: string,
@@ -391,7 +386,7 @@ export function registerBoardCommand(program: Command): void {
           summary: options.summary,
           reviewRounds,
         });
-        printJsonOrText(updated, asJson, () => `Updated task ${updated.id} -> ${updated.status}`);
+        printJsonOrText(updated, asJson, () => `任务 ${updated.id} 已更新为 ${updated.status}`);
       },
     );
 }
