@@ -24,7 +24,7 @@ export function setHtmlSecurityHeaders(c: Context): void {
   c.header('X-Frame-Options', 'DENY');
   c.header(
     'Content-Security-Policy',
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http://localhost:* http://127.0.0.1:*",
   );
 }
 

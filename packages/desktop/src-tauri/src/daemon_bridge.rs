@@ -250,8 +250,27 @@ fn resolve_node_executable() -> String {
     "node".to_string()
 }
 
+/// Windows 下 Tauri `resource_dir()` 可能返回带 `\\?\` 扩展长度前缀的 verbatim 路径，
+/// 直接传给 Node.js 会触发 `EISDIR` 错误，需在拉起守护进程前剥离该前缀。
+#[cfg(windows)]
+fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        return PathBuf::from(stripped);
+    }
+    path
+}
+
+#[cfg(not(windows))]
+fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
+    path
+}
+
 fn spawn_detached_daemon(home_dir: &Path, resource_dir: Option<&Path>) -> Result<(), String> {
-    let daemon_bin = resolve_daemon_bin_path(resource_dir)?;
+    let daemon_bin = strip_windows_verbatim_prefix(resolve_daemon_bin_path(resource_dir)?);
     let node_bin = resolve_node_executable();
 
     let mut command = Command::new(&node_bin);
