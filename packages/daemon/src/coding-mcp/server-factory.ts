@@ -4,7 +4,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { PluginMcpToolDefinition, PluginRuntimeContext } from '@wmc/plugin-sdk';
 import { WmcError, isWmcError } from '@wmc/shared';
 import { readOptionalStringArg } from './helpers/args.js';
-import { createCodingBoardTools } from './tools/board.js';
+import { CODING_BOARD_TOOLS } from './tools/board/index.js';
 import { CODING_MCP_TOOLS } from './tools/index.js';
 import { type CodingToolContext, resolveToolSource } from './types.js';
 
@@ -116,7 +116,7 @@ export function createCodingMcpServer(
   }
 
   if (ctx.boardService !== undefined) {
-    for (const boardTool of createCodingBoardTools()) {
+    for (const boardTool of CODING_BOARD_TOOLS) {
       server.registerTool(
         boardTool.name,
         {

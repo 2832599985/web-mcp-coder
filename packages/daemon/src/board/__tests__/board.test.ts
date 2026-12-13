@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { type ErrorCode, WmcError, isReadOnlyBoardRole } from '@wmc/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createCodingBoardTools } from '../../coding-mcp/tools/board.js';
+import { CODING_BOARD_TOOLS } from '../../coding-mcp/tools/board/index.js';
 import { deletePathTool } from '../../coding-mcp/tools/path/delete-path.js';
 import { movePathTool } from '../../coding-mcp/tools/path/move-path.js';
 import { editFileTool } from '../../coding-mcp/tools/write/edit-file.js';
@@ -263,7 +263,7 @@ describe('Multi-agent coordination board, advisory path locks, read-only reviewe
     );
     expect((namedOnlyWrite as { path: string }).path).toBe('src/ab/by-name.ts');
 
-    const boardTools = createCodingBoardTools();
+    const boardTools = CODING_BOARD_TOOLS;
     const claimTool = boardTools.find((t) => t.name === 'board_claim_task');
     const postTool = boardTools.find((t) => t.name === 'board_post_message');
 
@@ -475,7 +475,7 @@ describe('Multi-agent coordination board, advisory path locks, read-only reviewe
       source: 'remote-coding-mcp' as const,
       boardService,
     };
-    const boardTools = createCodingBoardTools();
+    const boardTools = CODING_BOARD_TOOLS;
     const claimTool = boardTools.find((t) => t.name === 'board_claim_task');
 
     await expect(
@@ -619,6 +619,6 @@ describe('Multi-agent coordination board, advisory path locks, read-only reviewe
     const reviewMsgs = boardStore.listMessages(parentBoard.id, { channel: 'review' });
     expect(reviewMsgs).toHaveLength(1);
     expect(reviewMsgs[0]?.kind).toBe('system');
-    expect(reviewMsgs[0]?.body).toContain('automatically moved to blocked');
+    expect(reviewMsgs[0]?.body).toContain('已自动转为已阻塞');
   });
 });

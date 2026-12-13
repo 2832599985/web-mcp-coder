@@ -1,4 +1,4 @@
-import { type BoardActorRole, WmcError, isReadOnlyBoardRole } from '@wmc/shared';
+import { WmcError } from '@wmc/shared';
 import { z } from 'zod';
 
 /**
@@ -28,25 +28,4 @@ export function readOptionalStringArg(
   }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
-}
-
-export function assertWritableBoardActor(
-  actor: string | null | undefined,
-  actorRole?: BoardActorRole | undefined,
-): void {
-  if (isReadOnlyBoardRole(actorRole)) {
-    const trimmed = actor?.trim() ?? '';
-    throw new WmcError(
-      'PERMISSION_DENIED',
-      `Read-only actor "${trimmed || 'readonly'}" is not permitted to mutate files, paths, or task assignments`,
-      {
-        statusCode: 403,
-        details: {
-          actor: trimmed,
-          actorRole: actorRole ?? 'readonly',
-          reason: 'READONLY_ACTOR_RESTRICTED',
-        },
-      },
-    );
-  }
 }

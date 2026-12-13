@@ -1,13 +1,14 @@
 import { lstat, mkdir, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { BoardActorRoleSchema, WmcError } from '@wmc/shared';
+import { WmcError } from '@wmc/shared';
 import { z } from 'zod';
 import { resolveProjectPath } from '../../../projects/index.js';
+import { parseToolArgs, readOptionalStringArg } from '../../helpers/args.js';
 import {
-  assertWritableBoardActor,
-  parseToolArgs,
-  readOptionalStringArg,
-} from '../../helpers/args.js';
+  BOARD_WRITE_CONTEXT_SHAPE,
+  assertBoardPathWritable,
+  assertBoardWriterRole,
+} from '../../helpers/board-write-guard.js';
 import { formatRelativePath, mapFsError } from '../../helpers/fs-utils.js';
 import { type CodingMcpToolDescriptor, resolveToolSource } from '../../types.js';
 
@@ -15,22 +16,7 @@ const MOVE_PATH_SCHEMA = {
   project: z.string().min(1).describe('项目别名'),
   fromPath: z.string().min(1).describe('项目内源相对路径'),
   toPath: z.string().min(1).describe('项目内目标相对路径'),
-  actor: z
-    .string()
-    .trim()
-    .min(1)
-    .optional()
-    .describe('Optional actor handle for advisory board path-lock verification'),
-  actorRole: BoardActorRoleSchema.optional().describe(
-    'Optional actor permission role (readonly actors are blocked from moving paths)',
-  ),
-  boardId: z
-    .string()
-    .trim()
-    .min(1)
-    .max(64)
-    .optional()
-    .describe('Optional target board ID (required when multiple boards are active)'),
+  ...BOARD_WRITE_CONTEXT_SHAPE,
 };
 
 export interface MovePathResult {
@@ -58,7 +44,7 @@ export const movePathTool: CodingMcpToolDescriptor = {
       },
       async () => {
         const args = parseToolArgs(MOVE_PATH_SCHEMA, rawArgs);
-        assertWritableBoardActor(args.actor, args.actorRole);
+        assertBoardWriterRole(args);
         const project = ctx.projectService.assertAccess(args.project, 'deleteMove');
         const fromResolved = await resolveProjectPath(project.rootPath, args.fromPath);
         const toResolved = await resolveProjectPath(project.rootPath, args.toPath);
@@ -69,20 +55,8 @@ export const movePathTool: CodingMcpToolDescriptor = {
         if (fromDisplay === '.' || toDisplay === '.') {
           throw new WmcError('INVALID_ARGUMENT', '不允许移动或覆盖项目根目录本身');
         }
-        ctx.boardService?.assertPathUnlocked(
-          project.alias,
-          fromDisplay,
-          args.actor,
-          args.boardId,
-          args.actorRole,
-        );
-        ctx.boardService?.assertPathUnlocked(
-          project.alias,
-          toDisplay,
-          args.actor,
-          args.boardId,
-          args.actorRole,
-        );
+        assertBoardPathWritable(ctx, project.alias, fromDisplay, args);
+        assertBoardPathWritable(ctx, project.alias, toDisplay, args);
 
         if (fromResolved.resolvedPath === toResolved.resolvedPath) {
           throw new WmcError('INVALID_ARGUMENT', '源路径与目标路径完全相同');

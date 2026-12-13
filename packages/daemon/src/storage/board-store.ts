@@ -9,13 +9,8 @@ import {
   type BoardTaskStatus,
   WmcError,
 } from '@wmc/shared';
-import {
-  type SqlParam,
-  isSqlRecord,
-  readSqlNullableString,
-  readSqlNumber,
-  readSqlString,
-} from './sqlite-row.js';
+import { mapBoardRow, mapMessageRow, mapTaskRow } from './board-store-rows.js';
+import { type SqlParam, isSqlRecord, readSqlNumber } from './sqlite-row.js';
 
 export interface CreateBoardRecordInput {
   readonly id?: string | undefined;
@@ -69,155 +64,6 @@ export interface ListBoardMessagesOptions {
   readonly limit?: number | undefined;
 }
 
-function parseStringArrayJson(raw: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return parsed.filter((item): item is string => typeof item === 'string');
-    }
-  } catch {
-    // Fall back to empty list on malformed JSON so reading the board never crashes
-  }
-  return [];
-}
-
-function toBoardStatus(raw: string): BoardStatus {
-  return raw === 'archived' ? 'archived' : 'active';
-}
-
-function toTaskStatus(raw: string): BoardTaskStatus {
-  switch (raw) {
-    case 'pending':
-    case 'in_progress':
-    case 'review':
-    case 'done':
-    case 'blocked':
-    case 'failed':
-      return raw;
-    default:
-      return 'pending';
-  }
-}
-
-function toMessageKind(raw: string): BoardMessageKind {
-  switch (raw) {
-    case 'brief':
-    case 'update':
-    case 'handoff':
-    case 'review':
-    case 'blocker':
-    case 'stall':
-    case 'done':
-    case 'system':
-      return raw;
-    default:
-      return 'update';
-  }
-}
-
-const BOARD_EXTRA_COLUMNS: readonly {
-  readonly name: string;
-  readonly definition: string;
-}[] = [
-  { name: 'workflow_key', definition: 'TEXT' },
-  { name: 'scope_paths_json', definition: "TEXT NOT NULL DEFAULT '[]'" },
-];
-
-const BOARD_TASK_EXTRA_COLUMNS: readonly {
-  readonly name: string;
-  readonly definition: string;
-}[] = [{ name: 'review_rounds', definition: 'INTEGER NOT NULL DEFAULT 0' }];
-
-function ensureTableColumns(
-  db: DatabaseSync,
-  tableName: 'boards' | 'board_tasks',
-  columns: readonly { readonly name: string; readonly definition: string }[],
-): void {
-  const rows = db.prepare(`PRAGMA table_info(${tableName})`).all();
-  const existingNames = new Set<string>();
-  for (const row of rows) {
-    if (isSqlRecord(row)) {
-      const colName = readSqlString(row, 'name');
-      if (colName.length > 0) {
-        existingNames.add(colName);
-      }
-    }
-  }
-  if (existingNames.size === 0) {
-    return;
-  }
-  for (const column of columns) {
-    if (!existingNames.has(column.name)) {
-      db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${column.name} ${column.definition}`);
-    }
-  }
-}
-
-function ensureBoardSchemaMigrations(db: DatabaseSync): void {
-  ensureTableColumns(db, 'boards', BOARD_EXTRA_COLUMNS);
-  ensureTableColumns(db, 'board_tasks', BOARD_TASK_EXTRA_COLUMNS);
-  db.exec(
-    'CREATE INDEX IF NOT EXISTS idx_boards_project_workflow ON boards (project_alias, workflow_key, status)',
-  );
-}
-
-function mapBoardRow(raw: unknown): BoardSummary | null {
-  if (!isSqlRecord(raw)) {
-    return null;
-  }
-  const rawWorkflowKey = readSqlNullableString(raw, 'workflow_key');
-  const workflowKey =
-    rawWorkflowKey !== null && rawWorkflowKey.trim().length > 0 ? rawWorkflowKey.trim() : undefined;
-  return {
-    id: readSqlString(raw, 'id'),
-    projectAlias: readSqlString(raw, 'project_alias'),
-    title: readSqlString(raw, 'title'),
-    goal: readSqlString(raw, 'goal'),
-    ...(workflowKey !== undefined ? { workflowKey } : {}),
-    scopePaths: parseStringArrayJson(readSqlString(raw, 'scope_paths_json')),
-    threads: parseStringArrayJson(readSqlString(raw, 'threads_json')),
-    status: toBoardStatus(readSqlString(raw, 'status')),
-    nextSeq: Math.max(1, readSqlNumber(raw, 'next_seq')),
-    createdAt: readSqlString(raw, 'created_at'),
-    updatedAt: readSqlString(raw, 'updated_at'),
-  };
-}
-
-function mapTaskRow(raw: unknown): BoardTask | null {
-  if (!isSqlRecord(raw)) {
-    return null;
-  }
-  return {
-    id: readSqlString(raw, 'id'),
-    boardId: readSqlString(raw, 'board_id'),
-    thread: readSqlString(raw, 'thread') || 'main',
-    title: readSqlString(raw, 'title'),
-    assignee: readSqlNullableString(raw, 'assignee'),
-    status: toTaskStatus(readSqlString(raw, 'status')),
-    exclusivePaths: parseStringArrayJson(readSqlString(raw, 'exclusive_paths_json')),
-    summary: readSqlString(raw, 'summary'),
-    reviewRounds: Math.max(0, Math.floor(readSqlNumber(raw, 'review_rounds'))),
-    createdAt: readSqlString(raw, 'created_at'),
-    updatedAt: readSqlString(raw, 'updated_at'),
-  };
-}
-
-function mapMessageRow(raw: unknown): BoardMessage | null {
-  if (!isSqlRecord(raw)) {
-    return null;
-  }
-  return {
-    seq: readSqlNumber(raw, 'seq'),
-    boardId: readSqlString(raw, 'board_id'),
-    channel: readSqlString(raw, 'channel') || 'main',
-    from: readSqlString(raw, 'sender'),
-    mentions: parseStringArrayJson(readSqlString(raw, 'mentions_json')),
-    kind: toMessageKind(readSqlString(raw, 'kind')),
-    body: readSqlString(raw, 'body'),
-    createdAt: readSqlString(raw, 'created_at'),
-  };
-}
-
 /**
  * SQLite (WAL) persistence store for multi-agent coordination boards, advisory task path locks,
  * and strictly monotonic `#seq` message streams.
@@ -227,7 +73,6 @@ export class BoardStore {
 
   public constructor(db: DatabaseSync) {
     this.db = db;
-    ensureBoardSchemaMigrations(this.db);
   }
 
   public createBoard(input: CreateBoardRecordInput): BoardSummary {

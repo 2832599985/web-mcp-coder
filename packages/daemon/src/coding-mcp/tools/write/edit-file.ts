@@ -1,12 +1,13 @@
 import { readFile, stat } from 'node:fs/promises';
-import { BoardActorRoleSchema, WmcError } from '@wmc/shared';
+import { WmcError } from '@wmc/shared';
 import { z } from 'zod';
 import { resolveProjectPath } from '../../../projects/index.js';
+import { parseToolArgs, readOptionalStringArg } from '../../helpers/args.js';
 import {
-  assertWritableBoardActor,
-  parseToolArgs,
-  readOptionalStringArg,
-} from '../../helpers/args.js';
+  BOARD_WRITE_CONTEXT_SHAPE,
+  assertBoardPathWritable,
+  assertBoardWriterRole,
+} from '../../helpers/board-write-guard.js';
 import {
   atomicWriteFile,
   formatRelativePath,
@@ -26,22 +27,7 @@ const EDIT_FILE_SCHEMA = {
   project: z.string().min(1).describe('项目别名'),
   path: z.string().min(1).describe('项目内相对文件路径'),
   edits: z.array(TEXT_EDIT_SCHEMA).min(1).describe('按顺序执行的精确替换列表'),
-  actor: z
-    .string()
-    .trim()
-    .min(1)
-    .optional()
-    .describe('Optional actor handle for advisory board path-lock verification'),
-  actorRole: BoardActorRoleSchema.optional().describe(
-    'Optional actor permission role (readonly actors are blocked from editing)',
-  ),
-  boardId: z
-    .string()
-    .trim()
-    .min(1)
-    .max(64)
-    .optional()
-    .describe('Optional target board ID (required when multiple boards are active)'),
+  ...BOARD_WRITE_CONTEXT_SHAPE,
 };
 
 export interface EditFileResult {
@@ -69,17 +55,11 @@ export const editFileTool: CodingMcpToolDescriptor = {
       },
       async () => {
         const args = parseToolArgs(EDIT_FILE_SCHEMA, rawArgs);
-        assertWritableBoardActor(args.actor, args.actorRole);
+        assertBoardWriterRole(args);
         const project = ctx.projectService.assertAccess(args.project, 'write');
         const resolved = await resolveProjectPath(project.rootPath, args.path);
         const displayPath = formatRelativePath(resolved.relativePath);
-        ctx.boardService?.assertPathUnlocked(
-          project.alias,
-          displayPath,
-          args.actor,
-          args.boardId,
-          args.actorRole,
-        );
+        assertBoardPathWritable(ctx, project.alias, displayPath, args);
 
         let buffer: Buffer;
         try {
