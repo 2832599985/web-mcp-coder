@@ -19,7 +19,7 @@ import {
   MAX_ACTIVE_BOARDS_PER_PROJECT,
   MAX_REVIEW_REJECTION_ROUNDS,
   WmcError,
-  isReadOnlyBoardActor,
+  isReadOnlyBoardRole,
 } from '@wmc/shared';
 import type { ProjectService } from '../projects/index.js';
 import type { BoardStore, DaemonEventBus } from '../storage/index.js';
@@ -279,9 +279,6 @@ export class BoardService {
     const targetStatus: BoardTaskStatus = shouldTripCircuitBreaker ? 'blocked' : requestedStatus;
     const targetAssignee =
       input.assignee !== undefined ? input.assignee : (existing?.assignee ?? null);
-    if (targetAssignee !== null) {
-      this.assertWritableActor(targetAssignee);
-    }
     const targetPaths =
       input.exclusivePaths !== undefined
         ? normalizeExclusivePaths(input.exclusivePaths)
@@ -391,9 +388,6 @@ export class BoardService {
   public updateTask(boardId: string, taskId: string, patch: UpdateBoardTaskInput): BoardTask {
     if (patch.actor !== undefined || patch.actorRole !== undefined) {
       this.assertWritableActor(patch.actor, patch.actorRole);
-    }
-    if (patch.assignee !== undefined && patch.assignee !== null) {
-      this.assertWritableActor(patch.assignee);
     }
     const board = this.requireActiveBoard(boardId);
     const existing = this.boardStore.getTask(board.id, taskId);
@@ -684,7 +678,7 @@ export class BoardService {
     const board = this.resolveTargetActiveBoard(projectAlias, boardId);
     let effectiveInput: PostBoardMessageInput = input;
 
-    if (isReadOnlyBoardActor(input.from, input.actorRole)) {
+    if (isReadOnlyBoardRole(input.actorRole)) {
       const trimmedChannel = input.channel?.trim();
       if (
         trimmedChannel !== undefined &&
@@ -744,7 +738,8 @@ export class BoardService {
     actorRole?: BoardActorRole,
   ): BoardTask {
     this.assertWritableActor(actor, actorRole);
-    this.projectService.assertAccess(projectAlias, 'read');
+    // 认领与改状态意味着准备改代码，要求项目开启「写」权限
+    this.projectService.assertAccess(projectAlias, 'write');
     const board = this.resolveTargetActiveBoard(projectAlias, boardId);
     return this.claimTask(board.id, taskId, actor, actorRole);
   }
@@ -759,7 +754,8 @@ export class BoardService {
     actorRole?: BoardActorRole,
   ): BoardTask {
     this.assertWritableActor(actor, actorRole);
-    this.projectService.assertAccess(projectAlias, 'read');
+    // 认领与改状态意味着准备改代码，要求项目开启「写」权限
+    this.projectService.assertAccess(projectAlias, 'write');
     const board = this.resolveTargetActiveBoard(projectAlias, boardId);
     const existing = this.boardStore.getTask(board.id, taskId);
     if (existing === null) {
@@ -778,7 +774,7 @@ export class BoardService {
   }
 
   private assertWritableActor(actor?: string | null, actorRole?: BoardActorRole): void {
-    if (isReadOnlyBoardActor(actor, actorRole)) {
+    if (isReadOnlyBoardRole(actorRole)) {
       const trimmed = actor?.trim() ?? '';
       throw new WmcError(
         'PERMISSION_DENIED',

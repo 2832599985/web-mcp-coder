@@ -5,8 +5,6 @@ export const MAX_ACTIVE_BOARDS_PER_PROJECT = 4;
 
 export const MAX_REVIEW_REJECTION_ROUNDS = 2;
 
-export const REVIEWER_ACTOR_PREFIX_REGEX = /^(?:reviewer|readonly)[-_.][a-zA-Z0-9._-]{1,55}$/;
-
 export const BoardActorRoleSchema = z.enum(['member', 'readonly']);
 
 export type BoardActorRole = z.infer<typeof BoardActorRoleSchema>;
@@ -15,14 +13,13 @@ export const BoardWorkflowKeySchema = z.string().trim().min(1).max(128);
 
 export type BoardWorkflowKey = z.infer<typeof BoardWorkflowKeySchema>;
 
-export function isReadOnlyBoardActor(
-  actor: string | null | undefined,
-  actorRole?: BoardActorRole | undefined,
-): boolean {
-  if (actorRole === 'readonly') {
-    return true;
-  }
-  return typeof actor === 'string' && REVIEWER_ACTOR_PREFIX_REGEX.test(actor.trim());
+/**
+ * 判断调用方是否声明了只读角色。
+ * 只认显式传入的 `readonly` 角色，不按身份名称推断；角色由调用方自报，属于协作约定，不是权限隔离。
+ * 真正禁止写入应关闭项目的「写」权限。
+ */
+export function isReadOnlyBoardRole(actorRole: BoardActorRole | null | undefined): boolean {
+  return actorRole === 'readonly';
 }
 
 export const BoardStatusSchema = z.enum(['active', 'archived']);

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { type ErrorCode, WmcError, isReadOnlyBoardActor } from '@wmc/shared';
+import { type ErrorCode, WmcError, isReadOnlyBoardRole } from '@wmc/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCodingBoardTools } from '../../coding-mcp/tools/board.js';
 import { deletePathTool } from '../../coding-mcp/tools/path/delete-path.js';
@@ -205,11 +205,10 @@ describe('Multi-agent coordination board, advisory path locks, read-only reviewe
     expect(tGamma.exclusivePaths).toEqual(['src/a/new.ts']);
   });
 
-  it('enforces generic actorRole="readonly" and reviewer-* permission guards across write tools and board actions', async () => {
-    expect(isReadOnlyBoardActor('worker-alpha')).toBe(false);
-    expect(isReadOnlyBoardActor('worker-alpha', 'readonly')).toBe(true);
-    expect(isReadOnlyBoardActor('reviewer-core')).toBe(true);
-    expect(isReadOnlyBoardActor('readonly-bot')).toBe(true);
+  it('enforces explicit actorRole="readonly" guards across write tools and board actions', async () => {
+    expect(isReadOnlyBoardRole(undefined)).toBe(false);
+    expect(isReadOnlyBoardRole('member')).toBe(false);
+    expect(isReadOnlyBoardRole('readonly')).toBe(true);
 
     const board = boardService.createBoard({
       projectAlias: 'demo',
@@ -231,7 +230,7 @@ describe('Multi-agent coordination board, advisory path locks, read-only reviewe
     };
     await projectService.update('demo', { permissions: { deleteMove: true } });
 
-    // Both actorRole: 'readonly' and reviewer-* handles are blocked from file/path mutations
+    // Only an explicit actorRole: 'readonly' blocks file/path mutations; handle names are never inspected
     await expect(
       writeFileTool.execute(
         {
@@ -251,10 +250,18 @@ describe('Multi-agent coordination board, advisory path locks, read-only reviewe
           project: 'demo',
           path: 'src/ab/unlocked.ts',
           actor: 'reviewer-ux',
+          actorRole: 'readonly',
         },
         ctx,
       ),
     ).rejects.toMatchObject({ code: 'PERMISSION_DENIED', statusCode: 403 });
+
+    // A reviewer-looking handle without the readonly role is treated as a normal member
+    const namedOnlyWrite = await writeFileTool.execute(
+      { project: 'demo', path: 'src/ab/by-name.ts', content: 'ok', actor: 'reviewer-ux' },
+      ctx,
+    );
+    expect((namedOnlyWrite as { path: string }).path).toBe('src/ab/by-name.ts');
 
     const boardTools = createCodingBoardTools();
     const claimTool = boardTools.find((t) => t.name === 'board_claim_task');
@@ -278,6 +285,7 @@ describe('Multi-agent coordination board, advisory path locks, read-only reviewe
         {
           project: 'demo',
           from: 'reviewer-core',
+          actorRole: 'readonly',
           channel: 'main',
           kind: 'review',
           body: 'Attempted main channel post',
@@ -312,6 +320,44 @@ describe('Multi-agent coordination board, advisory path locks, read-only reviewe
     expect(posted.channel).toBe('review');
     expect(posted.kind).toBe('review');
     expect(posted.seq).toBe(1);
+  });
+
+  it('requires project write permission for remote task claims while reads and review notes stay available', async () => {
+    const board = boardService.createBoard({
+      projectAlias: 'demo',
+      title: 'Read-Only Project',
+      threads: ['main', 'review'],
+    });
+    boardService.upsertTask(board.id, {
+      id: 't-ro',
+      title: 'Task on read-only project',
+      status: 'pending',
+      exclusivePaths: ['src/a'],
+    });
+    boardService.upsertTask(board.id, {
+      id: 't-mine',
+      title: 'Task already assigned',
+      assignee: 'worker-alpha',
+      status: 'in_progress',
+    });
+    await projectService.update('demo', { permissions: { write: false } });
+
+    expectWmcError(
+      () => boardService.claimTaskForRemote('demo', 't-ro', 'worker-alpha'),
+      'PERMISSION_DENIED',
+    );
+    expectWmcError(
+      () => boardService.updateTaskForRemote('demo', 't-mine', 'worker-alpha', 'done'),
+      'PERMISSION_DENIED',
+    );
+
+    expect(boardService.getActiveBoardForRemote('demo').active).toBe(true);
+    const note = boardService.postMessageForRemote('demo', {
+      from: 'verifier',
+      actorRole: 'readonly',
+      body: 'Looks good',
+    });
+    expect(note.channel).toBe('review');
   });
 
   it('isolates host paths on remote endpoints and detects stale tasks, unanswered @mentions, and all-waiting states', () => {

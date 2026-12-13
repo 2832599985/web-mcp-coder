@@ -1,4 +1,4 @@
-import { type BoardActorRole, WmcError, isReadOnlyBoardActor } from '@wmc/shared';
+import { type BoardActorRole, WmcError, isReadOnlyBoardRole } from '@wmc/shared';
 import { z } from 'zod';
 
 /**
@@ -34,7 +34,7 @@ export function assertWritableBoardActor(
   actor: string | null | undefined,
   actorRole?: BoardActorRole | undefined,
 ): void {
-  if (isReadOnlyBoardActor(actor, actorRole)) {
+  if (isReadOnlyBoardRole(actorRole)) {
     const trimmed = actor?.trim() ?? '';
     throw new WmcError(
       'PERMISSION_DENIED',
