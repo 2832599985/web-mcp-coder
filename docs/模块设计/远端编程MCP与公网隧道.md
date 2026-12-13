@@ -5,7 +5,7 @@
 > 所属 M 里程碑：[M1](../roadmap.md#里程碑总览)  
 > 对应架构分层：[架构设计 · 第 3 层 协议接入与隧道层](../架构设计.md#23-第-3-层协议接入与隧道层protocol--tunnel-layer)  
 > 当前状态：已完成  
-> 最近更新时间：2026-12-08
+> 最近更新时间：2026-12-13
 
 ---
 
@@ -25,6 +25,7 @@
    - 鉴权未通过时统一返回 HTTP `401` 并附带符合 RFC 9728 规范的 `WWW-Authenticate: Bearer resource_metadata="<issuer>/.well-known/oauth-protected-resource"` 响应头，引导官方远程 MCP 客户端自动发起 OAuth 2.1 发现流程。
 3. **远端编程 MCP 协议与 10 工具集（`packages/daemon/src/coding-mcp/`）**：
    - 暴露 10 个按项目隔离的编程工具（`list_projects`、`list_directory`、`read_file`、`search_files`、`git_status_diff`、`write_file`、`edit_file`、`move_path`、`delete_path`、`run_command`），按 `read/`、`write/`、`path/`、`exec/`、`git/` 目录拆分。
+   - 协作看板挂载后另外注册 5 个看板工具（`board_get_active`、`board_read_messages`、`board_post_message`、`board_claim_task`、`board_update_task`，位于 `tools/board/`），并给 `write_file`、`edit_file`、`move_path`、`delete_path` 增加可选的 `actor`、`actorRole`、`boardId` 入参，动盘前经 `helpers/board-write-guard.ts` 做只读角色与路径锁检查。看板逻辑本身见 [多代理协作看板.md](./多代理协作看板.md)。
    - 通过 `handleCodingMcpWebRequest` 对接 MCP Streamable HTTP（基于标准 Web Fetch `Request`/`Response` 的无状态/流式传输协议），并预留插件注册远端 MCP 工具的挂载槽位。
 
 ### 明确边界（不负责的内容）
@@ -95,13 +96,14 @@ packages/daemon/src/
     ├── index.ts
     ├── server-factory.ts          # createCodingMcpServer / handleCodingMcpWebRequest
     ├── types.ts
-    ├── helpers/
+    ├── helpers/                   # 入参解析、文件工具、board-write-guard.ts（看板路径锁检查）
     └── tools/
         ├── read/
         ├── write/
         ├── path/
         ├── exec/
-        └── git/
+        ├── git/
+        └── board/                 # 5 个协作看板工具（属 M5，见 多代理协作看板.md）
 ```
 
 ### 2.3 公开端口路由清单
@@ -142,7 +144,7 @@ packages/daemon/src/
 - **`packages/daemon/src/tunnel/endpoints.ts`**：实现 `buildTunnelArgs()`（默认指定 `--protocol http2`，并支持按配置切换 `quic` / `auto`）、`formatUnexpectedExitReason()` 与 `buildTunnelAccessEndpoints()`，输出 `publicBaseUrl`、`mcpUrl`、`secretMcpUrl`、`oauthMetadataUrl` 与 `localMcpUrl`。
 - **`packages/daemon/src/tunnel/tunnel-manager.ts`**：实现 `TunnelManager`（`getStatus`、`getPublicUrl`、`detectBinary`、`start`、`stop`、`getAccessEndpoints`），完整支持 Quick/Named 双模式、防重复启动、异常指数退避重连及 `DaemonEventBus` 的 `tunnel_status` 事件推送。
 - **`packages/daemon/src/server/public-server.ts`**：实现 `resolveIssuerBaseUrl()` 与 `createPublicServerApp()`，完成 `/health`、OAuth 2.1 路由及 `/mcp`、`/mcp/:secret` 鉴权与 `handleCodingMcpWebRequest` 转发。
-- **`packages/daemon/src/coding-mcp/`**：已完成 10 个远端编程工具（`read/`、`git/`、`write/`、`path/`、`exec/`）与 `handleCodingMcpWebRequest` 协议装配、`ToolAuditor` 耗时审计拦截管道。
+- **`packages/daemon/src/coding-mcp/`**：已完成 10 个远端编程工具（`read/`、`git/`、`write/`、`path/`、`exec/`）与 `handleCodingMcpWebRequest` 协议装配、`ToolAuditor` 耗时审计拦截管道；工具报错时把业务错误的附加信息（如路径锁冲突详情、命令超时前的输出）一并放进返回内容。
 
 ---
 
@@ -172,3 +174,4 @@ packages/daemon/src/
 - `2026-12-07`：完成 `M1` Cloudflare Tunnel 托管器（`binary-locator`、`output-parser`、`process-spawner`、`endpoints`、`tunnel-manager`）、日志解析核心单测、物理隔离公开端口 `public-server.ts` 及本模块设计归档文档。
 - `2026-12-08`：Quick Tunnel 改为先记录公网 URL、待 `Registered tunnel connection` 就绪后再切换 `running` 以消除边缘传播 1033 竞态；补充识别 Cloudflare `429 / 1015` 临时域名限流与 `failed to parse/unmarshal quick Tunnel` 错误并停止高频重试。
 - `2026-12-08`：隧道配置新增 `protocol` 传输协议项（默认 `http2`，支持 `quic` / `auto`），`buildTunnelArgs` 默认附加 `--protocol http2` 规避代理/虚拟网卡环境 QUIC UDP 长时间超时卡死问题；新增 `extractTunnelStartupWarning` 在 `starting` / `reconnecting` 阶段将 QUIC 与网络建连超时实时透出至 `lastError`（建连成功后自动清除），并补齐对应单测。
+- `2026-12-13`：接入 `M5` 协作看板：新增 `tools/board/` 5 个看板工具与 `helpers/board-write-guard.ts`，写、改、删、移四个工具增加可选的身份、角色、看板入参并在动盘前检查路径锁；工具错误返回附带业务错误的附加信息。

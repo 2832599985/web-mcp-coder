@@ -11,3 +11,4 @@ packages/desktop/src-tauri/gen/
 packages/desktop/src-tauri/resources/daemon/*
 !packages/desktop/src-tauri/resources/daemon/.gitkeep
 .wmc-test-tmp/
+/.docseek/

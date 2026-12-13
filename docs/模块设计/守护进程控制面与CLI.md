@@ -5,7 +5,7 @@
 > 所属 M 里程碑：[M2](../roadmap.md#里程碑总览)  
 > 对应架构分层：[架构设计 · 第 3 层 协议接入与隧道层](../架构设计.md#23-第-3-层协议接入与隧道层protocol--tunnel-layer) · [架构设计 · 第 5 层 交互表现层](../架构设计.md#25-第-5-层交互表现层presentation-layerdesktop--cli)  
 > 当前状态：已完成  
-> 最近更新时间：2026-12-08
+> 最近更新时间：2026-12-13
 
 ---
 
@@ -158,9 +158,12 @@ packages/cli/
 | `/api/sessions`、`/api/sessions/:sessionId` | `GET` / `DELETE` | `X-Wmc-Token` | 查询或删除子代理会话记录 |
 | `/api/settings` | `GET` / `PATCH` | `X-Wmc-Token` | 查询或修改端口与日志保留策略 |
 | `/api/skill`、`/api/skill/raw`、`/api/skill/references/:name`、`/api/skill/install` | `GET` / `POST` | 回环无密钥 | 查询主 Skill 与已挂载插件子 Skill 安装状态、下载原始文件及一键原子安装到本机目录 |
+| `/api/boards`、`/api/boards/:id`、`/api/boards/:id/archive` | `GET` / `POST` | `X-Wmc-Token` | 协作看板列表、新建、快照与归档（见 [多代理协作看板.md](./多代理协作看板.md)） |
+| `/api/boards/:id/tasks`、`/api/boards/:id/tasks/:taskId`、`.../claim`、`.../reject` | `POST` / `PATCH` | `X-Wmc-Token` | 看板任务增改、认领与复核打回 |
+| `/api/boards/:id/messages`、`/api/boards/:id/status` | `POST` / `GET` | `X-Wmc-Token` | 发看板消息与停滞检测 |
 | `/api/daemon/shutdown` | `POST` | `X-Wmc-Token` | 异步触发守护进程优雅停机 |
-| `/ws` | `WebSocket` | `token` / Header | 实时推送 `activity_log`、`tunnel_status`、`projects_updated` 等事件 |
-| `/local-mcp` | `ALL` (Streamable HTTP) | `X-Wmc-Token` | 仅限本机访问的本地主控 MCP 入口，供本机主 Agent 调度子代理 |
+| `/ws` | `WebSocket` | `token` / Header | 实时推送 `activity_log`、`tunnel_status`、`projects_updated`、`board_updated` 等事件 |
+| `/local-mcp` | `ALL` (Streamable HTTP) | `X-Wmc-Token` | 仅限本机访问的本地主控 MCP 入口，供本机主 Agent 调度子代理与协作看板（`local-mcp/board-tools/` 7 个看板工具） |
 
 ### 2.4 `wmc` CLI 命令清单
 
@@ -173,6 +176,7 @@ packages/cli/
 | `logs` | `[-f\|--follow] [--project] [--tool] [--status] [--source] [--search] [--limit] [--clear]` | 查询历史耗时日志；`-f` 先输出最近匹配记录再接入 `/ws` 实时流 |
 | `plugin` | `list` / `enable <id>` / `disable <id>` | 列出插件与启停开关 |
 | `subagent` | `status [--verify]` / `login [--provider]` / `run --project --prompt [...]` / `attach <conversation> --project <alias> [...]` / `inspect <target> [...]` / `poll <sessionId> [--live] [--wait]` / `sessions [...]` / `close <sessionId>` | 经 `/api/plugins/webmcp-subagent/actions/*` 控制与接管网页子代理会话 |
+| `board` | `list` / `create <project> <title>` / `show <boardId>` / `status <boardId>` / `archive <boardId>` / `post <boardId> <body>` / `task add\|claim\|update` | 管理多代理协作看板、任务与独占路径（见 [多代理协作看板.md](./多代理协作看板.md)） |
 | `mcp-local` | `wmc mcp-local` | 启动 Stdio ↔ Streamable HTTP 桥接器接入本地主控 MCP |
 
 ---
@@ -243,3 +247,4 @@ packages/cli/
 - `2026-12-08`：`wmc subagent` 新增 `attach`（接管已有网页对话并登记到本地会话列表）与 `inspect`（只读抓网页实时进度与历史问答）子命令及格式化展示，`wmc subagent poll` 新增 `--live` 实时拉取网页进度选项。
 - `2026-12-09`：`wmc subagent run` 与 `wmc subagent attach` 新增 `--pure`（及 `run --no-pure`）纯净模式开关，格式化器同步展示纯净模式标识。
 - `2026-12-08`：新增 `packages/daemon/src/skill/` 与 `/api/skill`、`/api/skill/raw`、`/api/skill/install` 内部控制面路由，支持工作台检测本机主 AI 技能目录状态并原子安装 `SKILL.md`。
+- `2026-12-13`：接入 `M5` 协作看板：内部控制面新增 `/api/boards*` 路由与 `board_updated` 推送；本地主控 MCP 新增 7 个看板工具并抽出 `local-mcp/tool-result.ts` 公共结果包装；CLI 新增 `wmc board` 命令组（文字统一为中文）。
