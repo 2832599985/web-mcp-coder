@@ -360,6 +360,33 @@ describe('Multi-agent coordination board, advisory path locks, read-only reviewe
     expect(note.channel).toBe('review');
   });
 
+  it('releases all path locks when a board is archived', async () => {
+    const board = boardService.createBoard({ projectAlias: 'demo', title: 'Archive Release' });
+    boardService.upsertTask(board.id, {
+      id: 't-lock',
+      title: 'Locked work',
+      assignee: 'worker-alpha',
+      status: 'in_progress',
+      exclusivePaths: ['src/a'],
+    });
+    expect(boardService.getBoardSnapshot(board.id).locks).toHaveLength(1);
+
+    boardService.archiveBoard(board.id);
+    expect(boardService.getBoardSnapshot(board.id).locks).toEqual([]);
+
+    const ctx = {
+      projectService,
+      auditor: toolLogger,
+      source: 'remote-coding-mcp' as const,
+      boardService,
+    };
+    const written = await writeFileTool.execute(
+      { project: 'demo', path: 'src/a/after-archive.ts', content: 'ok' },
+      ctx,
+    );
+    expect((written as { path: string }).path).toBe('src/a/after-archive.ts');
+  });
+
   it('isolates host paths on remote endpoints and detects stale tasks, unanswered @mentions, and all-waiting states', () => {
     const board = boardService.createBoard({
       projectAlias: 'demo',

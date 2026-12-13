@@ -14,7 +14,7 @@ export function assertWritableBoardActor(
   const trimmed = actor?.trim() ?? '';
   throw new WmcError(
     'PERMISSION_DENIED',
-    `只读角色${trimmed.length > 0 ? ` "${trimmed}"` : ''}不能改文件、认领任务或修改任务状态`,
+    `只读角色${trimmed.length > 0 ? ` "${trimmed}" ` : ''}不能改文件、认领任务或修改任务状态`,
     {
       statusCode: 403,
       details: {

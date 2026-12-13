@@ -113,8 +113,9 @@ export function useBoardActions({
     try {
       const report = await api.getBoardStallStatus(snapshot.board.id, 300);
       setStallReport(report);
-      if (report.stalled) {
-        showToast('检测到超时任务或未响应 @提及', 'error');
+      // 停滞时由告警横幅展示详情；未停滞时给一句结果，让用户知道检测已执行
+      if (!report.stalled) {
+        showToast('未发现停滞', 'success');
       }
     } catch (err) {
       showToast(extractErrorMessage(err, '停滞检测失败'), 'error');

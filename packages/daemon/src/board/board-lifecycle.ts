@@ -103,7 +103,7 @@ export function archiveBoard(rt: BoardRuntime, boardId: string): BoardSummary {
   return archived;
 }
 
-/** 读取看板全貌：看板信息、任务、生效中的路径锁，以及按条件筛选的消息。 */
+/** 读取看板全貌：看板信息、任务、生效中的路径锁，以及按条件筛选的消息。归档看板的锁已全部释放，返回空列表。 */
 export function getBoardSnapshot(
   rt: BoardRuntime,
   boardId: string,
@@ -115,7 +115,7 @@ export function getBoardSnapshot(
     board,
     tasks,
     messages: rt.store.listMessages(board.id, query),
-    locks: buildLocksFromTasks(tasks),
+    locks: board.status === 'active' ? buildLocksFromTasks(tasks) : [],
     lastSeq: Math.max(0, board.nextSeq - 1),
   };
 }
